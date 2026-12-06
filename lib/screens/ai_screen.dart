@@ -42,10 +42,13 @@ class _AiScreenState extends State<AiScreen> {
   String? _error;
   List<GeneratedSlide>? _slides;
   String? _generatedTopic;
+  String _providerLabel = 'Gemini';
+  String? _switchNote;
 
   @override
   void initState() {
     super.initState();
+    _loadPreferredProvider();
     if (widget.initialTopic != null) {
       _topicController.text = widget.initialTopic!;
     }
@@ -71,6 +74,14 @@ class _AiScreenState extends State<AiScreen> {
     super.dispose();
   }
 
+  Future<void> _loadPreferredProvider() async {
+    final prefs = await SharedPreferences.getInstance();
+    final settings = await AiSettings.load(prefs);
+    if (mounted) {
+      setState(() => _providerLabel = settings.preferred.label);
+    }
+  }
+
   Future<void> _generate() async {
     final topic = _topicController.text.trim();
     if (topic.isEmpty) {
@@ -78,22 +89,19 @@ class _AiScreenState extends State<AiScreen> {
       return;
     }
     final prefs = await SharedPreferences.getInstance();
-    final apiKey = prefs.getString('gemini_api_key') ?? '';
-    if (apiKey.isEmpty) {
-      setState(() {
-        _error =
-            'لم يتم إدخال مفتاح Gemini بعد 💗\nأضيفيه من الإعدادات — مجاني من Google AI Studio (aistudio.google.com).';
-      });
-      return;
-    }
+    final settings = await AiSettings.load(prefs);
     setState(() {
       _generating = true;
       _error = null;
       _slides = null;
+      _switchNote = null;
+      _providerLabel = settings.preferred.label;
     });
     try {
-      final slides = await generatePresentation(
-        apiKey: apiKey,
+      // التدوير التلقائي: مفاتيح المزود المفضل، ثم المزودين الآخرين،
+      // ثم مخطط دون اتصال كملاذ أخير — التوليد لا يتوقف أبداً.
+      final result = await generatePresentationWithFallback(
+        settings: settings,
         topic: topic,
         slideCount: _slideCount,
         audience: _audience,
@@ -106,9 +114,11 @@ class _AiScreenState extends State<AiScreen> {
       );
       if (!mounted) return;
       setState(() {
-        _slides = slides;
+        _slides = result.slides;
         _generatedTopic = topic;
         _generating = false;
+        _providerLabel = result.providerLabel;
+        _switchNote = result.note;
         _step = 2;
       });
     } catch (e) {
@@ -218,6 +228,53 @@ class _AiScreenState extends State<AiScreen> {
           ),
         );
       }),
+    );
+  }
+
+  /// مؤشر صغير يظهر المزود الحالي المستخدم.
+  Widget _providerChip() {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: RihabColors.pinkBg,
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.auto_awesome, size: 15, color: RihabColors.pink),
+          const SizedBox(width: 6),
+          Text(
+            'المزود الحالي: $_providerLabel',
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.bold,
+              color: RihabColors.pink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// لافتة لطيفة عند التبديل التلقائي لمزود أو مولّد آخر.
+  Widget _switchNoteBanner() {
+    if (_switchNote == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFFF7ED),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFFDE68A)),
+      ),
+      child: Text(
+        _switchNote!,
+        style: const TextStyle(
+          color: Color(0xFF92400E),
+          fontSize: 13,
+          height: 1.7,
+        ),
+      ),
     );
   }
 
@@ -348,6 +405,16 @@ class _AiScreenState extends State<AiScreen> {
             ),
           ),
         ],
+        const SizedBox(height: 14),
+        _providerChip(),
+        const Text(
+          'بدون مفتاح؟ أضيفي مفتاحاً مجانياً من الإعدادات (Gemini أو Groq أو OpenRouter) — وإن تعذّرت كل المزودات ينشئ التطبيق مخططاً دون اتصال 🌸',
+          style: TextStyle(
+            fontSize: 12,
+            color: RihabColors.textMuted,
+            height: 1.7,
+          ),
+        ),
         const SizedBox(height: 20),
         SizedBox(
           width: double.infinity,
@@ -496,6 +563,21 @@ class _AiScreenState extends State<AiScreen> {
             ],
           ),
         ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            _providerChip(),
+            const SizedBox(width: 8),
+            const Expanded(
+              child: Text(
+                'التبديل بين المزودات تلقائي عند بلوغ الحد اليومي 🌸',
+                style: TextStyle(fontSize: 12, color: RihabColors.textMuted),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _switchNoteBanner(),
         const SizedBox(height: 14),
         Row(
           children: [

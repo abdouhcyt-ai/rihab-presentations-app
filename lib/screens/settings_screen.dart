@@ -1,7 +1,9 @@
-// شاشة الإعدادات: مفتاح Gemini API + تغيير كلمة مرور القفل + عن التطبيق.
-// لا يُعرض المفتاح ولا كلمة المرور في أي نص ظاهر خارج حقول الإدخال هنا.
+// شاشة الإعدادات: مزودو الذكاء الثلاثة (Gemini / Groq / OpenRouter) مع قوائم
+// مفاتيح لكل مزود + تغيير كلمة مرور القفل + عن التطبيق.
+// لا يُعرض أي مفتاح كاملاً خارج حقول الإدخال هنا، والمفاتيح تُحفظ على الهاتف فقط.
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../ai_service.dart';
 import '../ui_kit.dart';
 import 'lock_screen.dart';
 
@@ -13,51 +15,108 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  final _apiKeyController = TextEditingController();
   final _currentPwController = TextEditingController();
   final _newPwController = TextEditingController();
   final _confirmPwController = TextEditingController();
-  bool _showKey = false;
-  bool _keySaved = false;
+
+  // حقل إضافة مفتاح + إظهار/إخفاء لكل مزود.
+  final Map<AiProvider, TextEditingController> _addKeyControllers = {
+    for (final p in AiProvider.values) p: TextEditingController(),
+  };
+  final Map<AiProvider, bool> _showAddKey = {
+    for (final p in AiProvider.values) p: false,
+  };
+
+  AiProvider _preferred = AiProvider.gemini;
+  Map<AiProvider, List<String>> _keys = {
+    for (final p in AiProvider.values) p: <String>[],
+  };
+  bool _loaded = false;
 
   @override
   void initState() {
     super.initState();
-    _loadKey();
+    _loadAll();
   }
 
-  Future<void> _loadKey() async {
+  Future<void> _loadAll() async {
     final prefs = await SharedPreferences.getInstance();
-    final key = prefs.getString('gemini_api_key') ?? '';
-    if (mounted) {
-      setState(() {
-        _apiKeyController.text = key;
-        _keySaved = key.isNotEmpty;
-      });
-    }
+    final settings = await AiSettings.load(prefs);
+    if (!mounted) return;
+    setState(() {
+      _preferred = settings.preferred;
+      _keys = settings.keys;
+      _loaded = true;
+    });
   }
 
   @override
   void dispose() {
-    _apiKeyController.dispose();
     _currentPwController.dispose();
     _newPwController.dispose();
     _confirmPwController.dispose();
+    for (final c in _addKeyControllers.values) {
+      c.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _saveKey() async {
+  Future<void> _selectProvider(AiProvider provider) async {
     final prefs = await SharedPreferences.getInstance();
-    final key = _apiKeyController.text.trim();
-    await prefs.setString('gemini_api_key', key);
+    await AiSettings(preferred: _preferred, keys: _keys)
+        .savePreferred(prefs, provider);
     if (!mounted) return;
-    setState(() => _keySaved = key.isNotEmpty);
+    setState(() => _preferred = provider);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('تم حفظ المفتاح بنجاح 🌸'),
+      SnackBar(
+        content: Text('المزود المفضل الآن: ${provider.label} 🌸'),
         backgroundColor: RihabColors.pink,
       ),
     );
+  }
+
+  Future<void> _addKey(AiProvider provider) async {
+    final value = _addKeyControllers[provider]!.text.trim();
+    if (value.isEmpty) return;
+    final prefs = await SharedPreferences.getInstance();
+    final list = List<String>.from(_keys[provider] ?? <String>[]);
+    if (list.contains(value)) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('هذا المفتاح موجود بالفعل 🌸'),
+          backgroundColor: Colors.orange,
+        ),
+      );
+      return;
+    }
+    list.add(value);
+    await AiSettings(preferred: _preferred, keys: _keys)
+        .saveKeys(prefs, provider, list);
+    _addKeyControllers[provider]!.clear();
+    if (!mounted) return;
+    setState(() => _keys[provider] = list);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('تمت إضافة مفتاح ${provider.label} بنجاح 🌸'),
+        backgroundColor: RihabColors.pink,
+      ),
+    );
+  }
+
+  Future<void> _removeKey(AiProvider provider, String key) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = List<String>.from(_keys[provider] ?? <String>[])
+      ..remove(key);
+    await AiSettings(preferred: _preferred, keys: _keys)
+        .saveKeys(prefs, provider, list);
+    if (!mounted) return;
+    setState(() => _keys[provider] = list);
+  }
+
+  String _maskKey(String key) {
+    if (key.length <= 8) return '••••••••';
+    return '${key.substring(0, 4)}…${key.substring(key.length - 4)}';
   }
 
   Future<void> _changePassword() async {
@@ -111,90 +170,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.fromLTRB(18, 8, 18, 24),
         children: [
           const SectionTitle(
-            title: '🤖 مفتاح Gemini API',
-            subtitle: 'لتشغيل الذكاء الاصطناعي في التطبيق',
+            title: '🤖 مزودو الذكاء الاصطناعي',
+            subtitle: 'ثلاثة مزودين مجانيين — عند بلوغ حد أحدهم ينتقل التطبيق تلقائياً إلى التالي',
           ),
           const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: const Color(0xFFF0D6DE)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'كيف تحصلين على مفتاح مجاني؟',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  '1- افتحي المتصفح واذهبي إلى: aistudio.google.com\n'
-                  '2- سجّلي الدخول بحساب Google\n'
-                  '3- اضغطي "Get API key" ثم "Create API key"\n'
-                  '4- انسخي المفتاح والصقيه هنا واحفظيه\n'
-                  'المفتاح مجاني بحدود يومية، ويُحفظ على هاتفك فقط ولا يراه أحد.',
-                  style: TextStyle(fontSize: 14, height: 1.8),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _apiKeyController,
-                        obscureText: !_showKey,
-                        decoration: InputDecoration(
-                          hintText: 'الصقي مفتاح Gemini هنا',
-                          filled: true,
-                          fillColor: RihabColors.background,
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(14),
-                            borderSide: const BorderSide(
-                              color: Color(0xFFF0D6DE),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      onPressed: () => setState(() => _showKey = !_showKey),
-                      icon: Icon(
-                        _showKey
-                            ? Icons.visibility_off_outlined
-                            : Icons.visibility_outlined,
-                        color: RihabColors.pink,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                SizedBox(
-                  width: double.infinity,
-                  child: GradientButton(
-                    label: _keySaved ? 'تحديث المفتاح 💗' : 'حفظ المفتاح 🌸',
-                    icon: Icons.key,
-                    onPressed: _saveKey,
-                  ),
-                ),
-                if (_keySaved) ...[
-                  const SizedBox(height: 8),
-                  const Row(
-                    children: [
-                      Icon(Icons.check_circle, color: Colors.green, size: 18),
-                      SizedBox(width: 6),
-                      Text(
-                        'المفتاح محفوظ — الذكاء الاصطناعي جاهز ✨',
-                        style: TextStyle(color: Colors.green, fontSize: 13),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
+          const Text(
+            'المزود المفضل (يُجرَّب أولاً):',
+            style: TextStyle(fontWeight: FontWeight.bold),
           ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: AiProvider.values.map((p) {
+              final selected = _preferred == p;
+              return ChoiceChip(
+                label: Text(p.label),
+                selected: selected,
+                onSelected: (_) => _selectProvider(p),
+                selectedColor: RihabColors.pink,
+                labelStyle: TextStyle(
+                  color: selected ? Colors.white : RihabColors.textDark,
+                  fontWeight: FontWeight.bold,
+                ),
+                backgroundColor: Colors.white,
+                side: const BorderSide(color: Color(0xFFF0D6DE)),
+              );
+            }).toList(),
+          ),
+          const SizedBox(height: 14),
+          if (!_loaded)
+            const Center(
+              child: CircularProgressIndicator(color: RihabColors.pink),
+            )
+          else
+            ...AiProvider.values.map(_providerCard),
           const SizedBox(height: 22),
           const SectionTitle(
             title: '🔐 تغيير كلمة مرور القفل',
@@ -248,7 +258,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 ),
                 SizedBox(height: 4),
                 Text(
-                  'الإصدار 1.0.0 • تعلّم PowerPoint وصناعة العروض بالذكاء الاصطناعي',
+                  'الإصدار 1.0.1 • تعلّم PowerPoint وصناعة العروض بالذكاء الاصطناعي',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontSize: 13,
@@ -257,6 +267,146 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _providerCard(AiProvider provider) {
+    final keys = _keys[provider] ?? <String>[];
+    final howTo = switch (provider) {
+      AiProvider.gemini =>
+        'مجاني من Google AI Studio:\n1- افتحي: aistudio.google.com\n2- اضغطي "Get API key" ثم "Create API key"\n3- انسخي المفتاح والصقيه هنا',
+      AiProvider.groq =>
+        'مجاني وسريع من Groq:\n1- افتحي: console.groq.com\n2- سجّلي الدخول وأنشئي مفتاحاً من "API Keys"\n3- انسخي المفتاح والصقيه هنا (بلا بطاقة بنكية)',
+      AiProvider.openRouter =>
+        'نماذج مجانية من OpenRouter:\n1- افتحي: openrouter.ai/keys\n2- سجّلي الدخول وأنشئي مفتاحاً\n3- انسخي المفتاح والصقيه هنا (بلا بطاقة بنكية)',
+    };
+    return Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(
+          color: _preferred == provider
+              ? RihabColors.pink
+              : const Color(0xFFF0D6DE),
+          width: _preferred == provider ? 2 : 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Text(
+                '🤖 ${provider.label}',
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (_preferred == provider)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: RihabColors.pinkBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Text(
+                    'المفضل 💗',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.bold,
+                      color: RihabColors.pink,
+                    ),
+                  ),
+                ),
+              const Spacer(),
+              Text(
+                '${keys.length} مفتاح',
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: RihabColors.textMuted,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            howTo,
+            style: const TextStyle(fontSize: 13, height: 1.8),
+          ),
+          if (keys.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            ...keys.map((key) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.key,
+                          size: 16, color: RihabColors.pink),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          _maskKey(key),
+                          style: const TextStyle(fontSize: 14),
+                          textDirection: TextDirection.ltr,
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => _removeKey(provider, key),
+                        icon: const Icon(Icons.delete_outline,
+                            color: Colors.red, size: 20),
+                        tooltip: 'حذف المفتاح',
+                      ),
+                    ],
+                  ),
+                )),
+          ],
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _addKeyControllers[provider],
+                  obscureText: !_showAddKey[provider]!,
+                  decoration: InputDecoration(
+                    hintText: 'الصقي مفتاح ${provider.label} جديد هنا',
+                    filled: true,
+                    fillColor: RihabColors.background,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide:
+                          const BorderSide(color: Color(0xFFF0D6DE)),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              IconButton(
+                onPressed: () => setState(
+                    () => _showAddKey[provider] = !_showAddKey[provider]!),
+                icon: Icon(
+                  _showAddKey[provider]!
+                      ? Icons.visibility_off_outlined
+                      : Icons.visibility_outlined,
+                  color: RihabColors.pink,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            width: double.infinity,
+            child: GradientButton(
+              label: 'إضافة مفتاح ${provider.label} 🌸',
+              icon: Icons.add,
+              onPressed: () => _addKey(provider),
             ),
           ),
         ],

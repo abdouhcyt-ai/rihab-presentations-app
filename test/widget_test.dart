@@ -6,6 +6,7 @@ import 'package:rihabpresentations/main.dart';
 import 'package:rihabpresentations/prompts_data.dart';
 import 'package:rihabpresentations/templates_data.dart';
 import 'package:rihabpresentations/themes_data.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   test('دورة PowerPoint تحتوي فصولاً ودروساً', () {
@@ -86,6 +87,46 @@ void main() {
     );
     expect(text.contains('موضوع تجريبي'), true);
     expect(text.contains('الشريحة 1: العنوان'), true);
+  });
+
+  test('المولّد دون اتصال يبني مخططاً كاملاً بعدد الشرائح المطلوب', () {
+    final slides = generateOfflineOutline(
+      topic: 'الطاقة الشمسية',
+      slideCount: 8,
+      audience: 'جامعي',
+      themeName: 'وردي أنثوي 🌸',
+    );
+    expect(slides.length, 8);
+    expect(slides.first.layout, 'عنوان');
+    expect(slides.first.title, 'الطاقة الشمسية');
+    expect(slides.last.title, contains('الخلاصة'));
+    for (final slide in slides) {
+      expect(slide.title.isNotEmpty, true);
+      expect(slide.points.isNotEmpty, true);
+    }
+    // الحد الأدنى: 3 شرائح (افتتاحية + مشكلة + خاتمة).
+    expect(generateOfflineOutline(
+      topic: 'موضوع',
+      slideCount: 3,
+      audience: 'عام',
+      themeName: 'وردي',
+    ).length, 3);
+  });
+
+  test('إعدادات الذكاء ترحّل المفتاح القديم إلى قائمة المفاتيح', () async {
+    SharedPreferences.setMockInitialValues({
+      'gemini_api_key': 'test-key-123',
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final settings = await AiSettings.load(prefs);
+    expect(settings.keys[AiProvider.gemini], contains('test-key-123'));
+    expect(settings.preferred, AiProvider.gemini);
+    expect(settings.hasAnyKey, true);
+    // بلا مفاتيح إطلاقاً.
+    SharedPreferences.setMockInitialValues({});
+    final emptyPrefs = await SharedPreferences.getInstance();
+    final empty = await AiSettings.load(emptyPrefs);
+    expect(empty.hasAnyKey, false);
   });
 
   testWidgets('التطبيق يفتح على شاشة القفل أولاً', (

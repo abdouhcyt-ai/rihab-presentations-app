@@ -2,7 +2,7 @@ name: rihabpresentations
 description: "رحاب للعروض التقديمية — تعلّم PowerPoint وصناعة العروض بالذكاء الاصطناعي"
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.1+2
 
 environment:
   sdk: ^3.14.2

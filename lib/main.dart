@@ -9,6 +9,7 @@ import 'screens/lock_screen.dart';
 import 'screens/course_screen.dart';
 import 'screens/ai_screen.dart';
 import 'screens/inspire_screen.dart';
+import 'screens/tools_screen.dart';
 import 'screens/guides_screen.dart';
 import 'screens/prompts_screen.dart';
 import 'screens/settings_screen.dart';
@@ -93,6 +94,7 @@ class _MainShellState extends State<MainShell> {
     const CourseScreen(),
     const AiScreen(),
     const InspireScreen(),
+    const ToolsScreen(),
     const SettingsScreen(),
   ];
 
@@ -139,6 +141,11 @@ class _MainShellState extends State<MainShell> {
               icon: Icon(Icons.palette_outlined),
               activeIcon: Icon(Icons.palette),
               label: 'القوالب',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.build_outlined),
+              activeIcon: Icon(Icons.build),
+              label: 'أدوات',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.settings_outlined),
@@ -269,6 +276,14 @@ class HomeScreen extends StatelessWidget {
                     MaterialPageRoute(builder: (_) => const PromptsScreen()),
                   );
                 },
+              ),
+              _HomeCard(
+                emoji: '🛠️',
+                title: 'أدوات مساعدة',
+                subtitle:
+                    '13 أداة عملية: مؤقت تدريب، خطة عمل، تحليل عرض كامل، ألوان، أسئلة متوقعة…',
+                color: const Color(0xFF00897B),
+                onTap: () => onGoToTab(4),
               ),
               const SizedBox(height: 8),
               Container(
